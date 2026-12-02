@@ -8,12 +8,18 @@ import sys
 from typing import Any
 
 from config import (
+    Settings,
     configure_logging,
     load_settings,
     matches_keywords,
     matches_location,
 )
-from notifier import send_job_notifications, send_test_notification
+from notifier import (
+    send_email_notifications,
+    send_job_notifications,
+    send_test_email,
+    send_test_notification,
+)
 from sources.adzuna import fetch_adzuna_jobs
 from sources.careers import fetch_career_page_jobs
 from storage import load_seen_jobs, save_seen_jobs
@@ -59,30 +65,69 @@ def deduplicate_new_jobs(
     return new_jobs
 
 
+def _dispatch_notifications(
+    settings: Settings,
+    jobs: list[dict[str, Any]],
+    test_mode: bool = False,
+) -> bool:
+    """Send notifications to all configured channels (Telegram and/or Email)."""
+    any_success = False
+
+    if settings.telegram_enabled:
+        try:
+            if test_mode:
+                send_test_notification(
+                    settings.telegram_bot_token, settings.telegram_chat_id
+                )
+                logger.info("Sample Telegram test message sent successfully.")
+            else:
+                send_job_notifications(
+                    settings.telegram_bot_token, settings.telegram_chat_id, jobs
+                )
+            any_success = True
+        except Exception as exc:
+            logger.error("Telegram notification failed: %s", exc)
+
+    if settings.email_enabled:
+        try:
+            if test_mode:
+                send_test_email(
+                    sender=settings.email_sender,
+                    password=settings.email_password,
+                    receiver=settings.email_receiver,
+                    smtp_host=settings.smtp_host,
+                    smtp_port=settings.smtp_port,
+                )
+                logger.info("Sample test email sent successfully.")
+            else:
+                send_email_notifications(
+                    sender=settings.email_sender,
+                    password=settings.email_password,
+                    receiver=settings.email_receiver,
+                    jobs=jobs,
+                    smtp_host=settings.smtp_host,
+                    smtp_port=settings.smtp_port,
+                )
+            any_success = True
+        except Exception as exc:
+            logger.error("Email notification failed: %s", exc)
+
+    return any_success
+
+
 def run(test_mode: bool = False) -> int:
     """Execute either --test notification or full job alert pipeline."""
     settings = load_settings()
 
-    if test_mode:
-        if not settings.telegram_bot_token or not settings.telegram_chat_id:
-            logger.error(
-                "Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID. "
-                "Copy .env.example to .env and add your Telegram credentials first."
-            )
-            return 1
-        try:
-            send_test_notification(settings.telegram_bot_token, settings.telegram_chat_id)
-            logger.info("Sample Telegram test message sent successfully.")
-            return 0
-        except Exception as exc:
-            logger.error("Failed to send test Telegram message: %s", exc)
-            return 1
-
-    if not settings.telegram_bot_token or not settings.telegram_chat_id:
+    if not settings.telegram_enabled and not settings.email_enabled:
         logger.error(
-            "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required to send job alerts."
+            "No notification channel configured. Set Telegram (TELEGRAM_BOT_TOKEN & "
+            "TELEGRAM_CHAT_ID) and/or Email (EMAIL_SENDER, EMAIL_PASSWORD, EMAIL_RECEIVER)."
         )
         return 1
+
+    if test_mode:
+        return 0 if _dispatch_notifications(settings, [], test_mode=True) else 1
 
     all_jobs: list[dict[str, Any]] = []
     all_jobs.extend(fetch_adzuna_jobs(settings.adzuna_app_id, settings.adzuna_app_key))
@@ -103,14 +148,8 @@ def run(test_mode: bool = False) -> int:
         logger.info("No new matching jobs found.")
         return 0
 
-    try:
-        send_job_notifications(
-            settings.telegram_bot_token,
-            settings.telegram_chat_id,
-            new_jobs,
-        )
-    except Exception as exc:
-        logger.error("Notification failed; seen_jobs.json was not updated: %s", exc)
+    if not _dispatch_notifications(settings, new_jobs, test_mode=False):
+        logger.error("All notification channels failed; seen_jobs.json was not updated.")
         return 1
 
     for job in new_jobs:
