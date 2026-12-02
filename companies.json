@@ -1,0 +1,27 @@
+[
+  {
+    "company": "Example Web Agency Ahmedabad",
+    "url": "https://example.com/careers",
+    "location": "Ahmedabad, Gujarat"
+  },
+  {
+    "company": "Example Digital Studio",
+    "url": "https://example.org/jobs",
+    "location": "Ahmedabad, Gujarat"
+  },
+  {
+    "company": "Example WordPress Solutions",
+    "url": "https://example.net/careers",
+    "location": "Ahmedabad, Gujarat"
+  },
+  {
+    "company": "Example HubSpot & SEO Labs",
+    "url": "https://example.com/openings",
+    "location": "Ahmedabad, Gujarat"
+  },
+  {
+    "company": "Example Frontend Tech",
+    "url": "https://example.org/hiring",
+    "location": "Ahmedabad, Gujarat"
+  }
+]
